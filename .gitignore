@@ -1,0 +1,9 @@
+bin/
+obj/
+.env
+*.user
+
+# Visual Studio / Rider caches, not part of the project
+.vs/
+.idea/
+*.suo

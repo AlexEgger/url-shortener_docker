@@ -1,0 +1,30 @@
+# ============================================================================
+# INEFFICIENT Dockerfile - intentionally bad practice, for comparison only.
+#
+# Problems on purpose:
+#  1. Single stage based on the full SDK image (huge: contains compilers,
+#     NuGet caches, etc. that are never needed at runtime).
+#  2. `COPY . .` happens BEFORE `dotnet restore`. Docker caches layers based
+#     on their inputs, so ANY code change (even a comment) invalidates the
+#     cache and forces a full `restore` again on every build.
+#  3. No .dockerignore is honoured here on purpose (bin/, obj/, .git get
+#     copied into the image too).
+#  4. `dotnet build` instead of `dotnet publish` - leaves build artefacts
+#     around that `publish` would normally clean up / optimise.
+#  5. Runs as root (default user in the base image) - a bad idea for a
+#     process that is reachable from the network.
+# ============================================================================
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+
+WORKDIR /app
+
+# Copies EVERYTHING first - source code, bin/, obj/, .git, README, etc.
+COPY . .
+
+RUN dotnet restore
+RUN dotnet build -c Release -o /app/build
+
+EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:8080
+
+ENTRYPOINT ["dotnet", "/app/build/UrlShortener.dll"]

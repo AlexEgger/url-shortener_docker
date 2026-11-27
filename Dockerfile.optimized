@@ -1,0 +1,54 @@
+# ============================================================================
+# OPTIMIZED Dockerfile - multi-stage build.
+#
+# Fixes vs. Dockerfile.inefficient:
+#  1. Two stages: a heavy "build" stage (SDK) that never ships, and a slim
+#     "final" stage (ASP.NET runtime only) that actually gets pushed/run.
+#  2. Only the .csproj is copied before `dotnet restore`, so the restore
+#     layer stays cached as long as dependencies don't change - editing
+#     Program.cs no longer re-downloads NuGet packages.
+#  3. .dockerignore keeps bin/, obj/, .git etc. out of the build context.
+#  4. `dotnet publish` (Release) produces a trimmed, deployment-ready output.
+#  5. Runs as a dedicated non-root user.
+# ============================================================================
+
+# ---- build stage -----------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Copy only the project file first -> this layer is cached independently
+# of source code changes.
+COPY UrlShortener.csproj .
+RUN dotnet restore UrlShortener.csproj
+
+# Now copy the rest of the source and publish.
+#
+# Note: we deliberately do NOT pass --no-restore here (even though we
+# already restored above). If bin/ or obj/ from a local host build slipped
+# into the build context despite .dockerignore (e.g. it was missing or
+# misnamed on Windows), they would contain a project.assets.json with
+# host-specific paths (e.g. a Visual Studio NuGet fallback folder on a
+# Windows drive) that would break a --no-restore publish. Letting publish
+# redo the (cheap, already-cached-on-disk) restore overwrites any such
+# stale/host assets with container-correct ones, so this step is robust
+# either way.
+COPY . .
+RUN dotnet publish UrlShortener.csproj \
+    -c Release \
+    -o /app/publish
+
+# ---- final/runtime stage ----------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+
+# Microsoft's .NET runtime images already ship a built-in non-root user
+# called "app" (since .NET 8). We just switch to it - no need to create our
+# own, and trying to also create a UID 1000 ourselves actually conflicts
+# with it ("UID 1000 is not unique").
+COPY --from=build --chown=app:app /app/publish .
+USER app
+
+EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:8080
+
+ENTRYPOINT ["dotnet", "UrlShortener.dll"]
