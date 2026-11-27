@@ -1,9 +1,9 @@
 name: Build and publish Docker image
 
-# Runs on every push to main and lets you trigger it manually too.
+# Runs on every push to master and lets you trigger it manually too.
 on:
   push:
-    branches: ["main"]
+    branches: ["master"]
   workflow_dispatch:
 
 env:
